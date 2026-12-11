@@ -13,6 +13,8 @@ class ApplyState(TypedDict):
     resume_text:str
     resume_json:dict
     resume_path:str
+    filters:dict
+    search_queries:list[str]
 
 class Project(BaseModel):
     title:str
@@ -34,11 +36,14 @@ class ResumeSchema(BaseModel):
     projects:list[Project]
     achievements:list[str]
     leadership:list[Experience]
+   
 
-
+class QueryList(BaseModel):
+    queries:list[str]
 
 model=ChatOpenAI(model="gpt-4o-mini", temperature=0)
 structured_model=model.with_structured_output(ResumeSchema)
+query_model=model.with_structured_output(QueryList)
 
 #-----------------------------------------------defining tasks (nodes)
 
@@ -64,6 +69,28 @@ def structure_resume(state: ApplyState):
     return {'resume_json': result.model_dump()}
 
 
+def generate_queries(state: ApplyState):
+    resumecon=state['resume_json']
+    job_type=state['filters']['type']
+
+    prompt = f"""You are generating search queries for job portals like Internshala and LinkedIn.
+
+            Target: {job_type} roles in Machine Learning / AI.
+
+            Based on the candidate's resume below, return 3-5 search queries.
+            Rules:
+            - Each query must be 2-4 words, like what someone types into a job portal search box.
+            - Focus on ML/AI roles that match the candidate's actual skills and projects.
+            - Do not include locations, stipend, or company names.
+            - Do not repeat the same idea in different words.
+
+            Resume:
+            {resumecon}"""
+
+    result = query_model.invoke(prompt)
+    return {'search_queries': result.queries}
+
+
 #-----------------------------------------------------make a graph object
 graph=StateGraph(ApplyState)
 
@@ -71,12 +98,15 @@ graph=StateGraph(ApplyState)
 #-----------------------------------------------------adding nodes to the graph  
 graph.add_node('parse_resume',parse_resume)
 graph.add_node('structure_resume',structure_resume)
+graph.add_node('generate_queries',generate_queries)
 
 #adding edges to the graph
 
 graph.add_edge(START,'parse_resume')
 graph.add_edge('parse_resume','structure_resume')
-graph.add_edge('structure_resume',END)
+graph.add_edge('structure_resume','generate_queries')
+graph.add_edge('generate_queries',END)
+
 
 #compiling 
 
@@ -88,7 +118,8 @@ workflow=graph.compile()
 # }
 
 initial_state={
-    'resume_path' : '/Users/devanshi/projects/applybot/Devanshi_Tiwari_Resume_202411034.pdf'
+    'resume_path' : '/Users/devanshi/projects/applybot/Devanshi_Tiwari_Resume_202411034.pdf',
+    'filters':{'location':"Noida",'stipend':40000,"type":"internship"}
 }
 
 res=workflow.invoke(initial_state)
