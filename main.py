@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 from typing import TypedDict
 import pdfplumber
 from pydantic import BaseModel
+from scrapers.internshala import scrape_internshala
 
 load_dotenv()
 
@@ -15,6 +16,7 @@ class ApplyState(TypedDict):
     resume_path:str
     filters:dict
     search_queries:list[str]
+    raw_jobs:list[dict]
 
 class Project(BaseModel):
     title:str
@@ -40,7 +42,7 @@ class ResumeSchema(BaseModel):
 
 class QueryList(BaseModel):
     queries:list[str]
-
+#use gpt6 luna
 model=ChatOpenAI(model="gpt-4o-mini", temperature=0)
 structured_model=model.with_structured_output(ResumeSchema)
 query_model=model.with_structured_output(QueryList)
@@ -83,12 +85,27 @@ def generate_queries(state: ApplyState):
             - Focus on ML/AI roles that match the candidate's actual skills and projects.
             - Do not include locations, stipend, or company names.
             - Do not repeat the same idea in different words.
+            Return only role or skill keywords. Never include words like "internship", "intern", "job" or "role".
+            Plain words only: no symbols such as /, (, ) or &.
 
             Resume:
             {resumecon}"""
 
     result = query_model.invoke(prompt)
     return {'search_queries': result.queries}
+
+def search_jobs(state:ApplyState):
+    queries=state['search_queries']
+    job_type=state['filters']['type']
+    related_jobs=[]
+    for query in queries:
+        try:
+            results=scrape_internshala(query,job_type)
+            related_jobs.extend(results)
+        except Exception as e:
+            print(f"Query {query} failed due to {e}")
+
+    return {'raw_jobs':related_jobs}
 
 
 #-----------------------------------------------------make a graph object
@@ -99,13 +116,15 @@ graph=StateGraph(ApplyState)
 graph.add_node('parse_resume',parse_resume)
 graph.add_node('structure_resume',structure_resume)
 graph.add_node('generate_queries',generate_queries)
+graph.add_node('search_jobs',search_jobs)
 
 #adding edges to the graph
 
 graph.add_edge(START,'parse_resume')
 graph.add_edge('parse_resume','structure_resume')
 graph.add_edge('structure_resume','generate_queries')
-graph.add_edge('generate_queries',END)
+graph.add_edge('generate_queries','search_jobs')
+graph.add_edge('search_jobs',END)
 
 
 #compiling 
@@ -123,4 +142,13 @@ initial_state={
 }
 
 res=workflow.invoke(initial_state)
-print(res)
+
+print(res['search_queries'])
+print(len(res['raw_jobs']))
+
+unique_ids=set()
+for job in res['raw_jobs']:
+    unique_ids.add(job['id'])
+
+print(len(unique_ids))
+
