@@ -1,12 +1,15 @@
 from langgraph.graph import StateGraph,START,END
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
-from typing import TypedDict
+from typing import TypedDict,Annotated
+import operator
 import pdfplumber
 from pydantic import BaseModel
 from scrapers.internshala import scrape_internshala
+from db import init_db, save_jobs,get_seen_jobs
 
 load_dotenv()
+init_db()  # Initialize the database and create the jobs table if it doesn't exist
 
 #-----------------------------------------------------deciding a class
 class ApplyState(TypedDict):
@@ -17,6 +20,9 @@ class ApplyState(TypedDict):
     filters:dict
     search_queries:list[str]
     raw_jobs:list[dict]
+    new_jobs:Annotated[list[dict],operator.add]
+    search_attempt:int
+    tried_queries: Annotated[list[str], operator.add]
 
 class Project(BaseModel):
     title:str
@@ -75,6 +81,15 @@ def generate_queries(state: ApplyState):
     resumecon=state['resume_json']
     job_type=state['filters']['type']
 
+    print(state['search_attempt'])
+
+    retry_block=""
+    if state['search_attempt'] > 0:
+        tried = ", ".join(state['tried_queries'])
+        retry_block = f"""These queries were already tried and found too few new openings: {tried}
+                     Generate completely different queries. Try broader terms, related roles, synonyms, or other skills from the resume. Do not reuse any query above."""
+    
+    
     prompt = f"""You are generating search queries for job portals like Internshala and LinkedIn.
 
             Target: {job_type} roles in Machine Learning / AI.
@@ -82,17 +97,18 @@ def generate_queries(state: ApplyState):
             Based on the candidate's resume below, return 3-5 search queries.
             Rules:
             - Each query must be 2-4 words, like what someone types into a job portal search box.
+            - Return only role or skill keywords. Never include words like "internship", "intern", "job" or "role".
+            - Plain words only: no symbols such as /, (, ) or &.
             - Focus on ML/AI roles that match the candidate's actual skills and projects.
             - Do not include locations, stipend, or company names.
             - Do not repeat the same idea in different words.
-            Return only role or skill keywords. Never include words like "internship", "intern", "job" or "role".
-            Plain words only: no symbols such as /, (, ) or &.
-
+            {retry_block}
             Resume:
             {resumecon}"""
 
     result = query_model.invoke(prompt)
-    return {'search_queries': result.queries}
+    print(result.queries)
+    return {'search_queries': result.queries,'search_attempt':state['search_attempt']+1,'tried_queries':result.queries}
 
 def search_jobs(state:ApplyState):
     queries=state['search_queries']
@@ -107,6 +123,26 @@ def search_jobs(state:ApplyState):
 
     return {'raw_jobs':related_jobs}
 
+def dedupe(state:ApplyState):
+    seen=get_seen_jobs()
+    new_jobs=[]
+    added=set()
+    for job in state['raw_jobs']:
+        key=f"internshala:{job['id']}"
+        if key in seen or key in added:
+            continue
+        else:
+            new_jobs.append(job)
+            added.add(key)
+    save_jobs(new_jobs)
+    return {'new_jobs':new_jobs}
+
+def router_function(state:ApplyState):
+    if len(state['new_jobs'])<1000 and state['search_attempt']<3 :
+        return "generate_queries"
+    else:
+        return END
+
 
 #-----------------------------------------------------make a graph object
 graph=StateGraph(ApplyState)
@@ -117,6 +153,7 @@ graph.add_node('parse_resume',parse_resume)
 graph.add_node('structure_resume',structure_resume)
 graph.add_node('generate_queries',generate_queries)
 graph.add_node('search_jobs',search_jobs)
+graph.add_node('dedupe',dedupe)
 
 #adding edges to the graph
 
@@ -124,7 +161,8 @@ graph.add_edge(START,'parse_resume')
 graph.add_edge('parse_resume','structure_resume')
 graph.add_edge('structure_resume','generate_queries')
 graph.add_edge('generate_queries','search_jobs')
-graph.add_edge('search_jobs',END)
+graph.add_edge('search_jobs','dedupe')
+graph.add_conditional_edges('dedupe',router_function)
 
 
 #compiling 
@@ -138,17 +176,21 @@ workflow=graph.compile()
 
 initial_state={
     'resume_path' : '/Users/devanshi/projects/applybot/Devanshi_Tiwari_Resume_202411034.pdf',
-    'filters':{'location':"Noida",'stipend':40000,"type":"internship"}
+    'filters':{'location':"Noida",'stipend':40000,"type":"internship"},
+    'search_attempt':0 ,
+    'tried_queries':[]
 }
 
 res=workflow.invoke(initial_state)
 
-print(res['search_queries'])
-print(len(res['raw_jobs']))
+# print(res['search_queries'])
+# print(len(res['raw_jobs']))
 
-unique_ids=set()
-for job in res['raw_jobs']:
-    unique_ids.add(job['id'])
+# unique_ids=set()
+# for job in res['raw_jobs']:
+#     unique_ids.add(job['id'])
 
-print(len(unique_ids))
+# print(len(unique_ids))
+print(len(res['new_jobs']))
+
 
