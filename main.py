@@ -7,6 +7,7 @@ import pdfplumber
 from pydantic import BaseModel
 from scrapers.internshala import scrape_internshala
 from db import init_db, save_jobs,get_seen_jobs
+from filters import passes_filters 
 
 load_dotenv()
 init_db()  # Initialize the database and create the jobs table if it doesn't exist
@@ -23,6 +24,7 @@ class ApplyState(TypedDict):
     new_jobs:Annotated[list[dict],operator.add]
     search_attempt:int
     tried_queries: Annotated[list[str], operator.add]
+    filtered_jobs:list[dict]
 
 class Project(BaseModel):
     title:str
@@ -137,11 +139,15 @@ def dedupe(state:ApplyState):
     save_jobs(new_jobs)
     return {'new_jobs':new_jobs}
 
+def hard_filter(state:ApplyState):
+    filtered_jobs=[job for job in state['new_jobs'] if passes_filters(job,state['filters']) ]
+    return {'filtered_jobs':filtered_jobs}
+
 def router_function(state:ApplyState):
-    if len(state['new_jobs'])<1000 and state['search_attempt']<3 :
+    if len(state['new_jobs'])<10 and state['search_attempt']<3 :
         return "generate_queries"
     else:
-        return END
+        return "hard_filter"
 
 
 #-----------------------------------------------------make a graph object
@@ -154,6 +160,7 @@ graph.add_node('structure_resume',structure_resume)
 graph.add_node('generate_queries',generate_queries)
 graph.add_node('search_jobs',search_jobs)
 graph.add_node('dedupe',dedupe)
+graph.add_node('hard_filter',hard_filter)
 
 #adding edges to the graph
 
@@ -163,7 +170,7 @@ graph.add_edge('structure_resume','generate_queries')
 graph.add_edge('generate_queries','search_jobs')
 graph.add_edge('search_jobs','dedupe')
 graph.add_conditional_edges('dedupe',router_function)
-
+graph.add_edge('hard_filter',END)
 
 #compiling 
 
@@ -176,7 +183,7 @@ workflow=graph.compile()
 
 initial_state={
     'resume_path' : '/Users/devanshi/projects/applybot/Devanshi_Tiwari_Resume_202411034.pdf',
-    'filters':{'location':"Noida",'stipend':40000,"type":"internship"},
+    'filters':{'location':"Noida",'stipend':10000,"type":"internship"},
     'search_attempt':0 ,
     'tried_queries':[]
 }
@@ -192,5 +199,6 @@ res=workflow.invoke(initial_state)
 
 # print(len(unique_ids))
 print(len(res['new_jobs']))
+print(len(res['filtered_jobs']))
 
 
