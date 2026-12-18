@@ -1,3 +1,4 @@
+import time
 from langgraph.graph import StateGraph,START,END
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from scrapers.internshala import scrape_internshala
 from db import init_db, save_jobs,get_seen_jobs
 from filters import passes_filters 
+from notify import send_message, format_job
 
 load_dotenv()
 init_db()  # Initialize the database and create the jobs table if it doesn't exist
@@ -25,6 +27,7 @@ class ApplyState(TypedDict):
     search_attempt:int
     tried_queries: Annotated[list[str], operator.add]
     filtered_jobs:list[dict]
+    scored_jobs:list[dict]
 
 class Project(BaseModel):
     title:str
@@ -46,14 +49,19 @@ class ResumeSchema(BaseModel):
     projects:list[Project]
     achievements:list[str]
     leadership:list[Experience]
-   
+
+class FitScore(BaseModel):
+    score:int
+    reason:str  
 
 class QueryList(BaseModel):
     queries:list[str]
+
 #use gpt6 luna
 model=ChatOpenAI(model="gpt-4o-mini", temperature=0)
 structured_model=model.with_structured_output(ResumeSchema)
 query_model=model.with_structured_output(QueryList)
+fit_model=model.with_structured_output(FitScore)
 
 #-----------------------------------------------defining tasks (nodes)
 
@@ -149,6 +157,75 @@ def router_function(state:ApplyState):
     else:
         return "hard_filter"
 
+def score_fit(state:ApplyState):
+    scored_jobs=[]
+    resume_skills=", ".join(state['resume_json']['skills'])
+    projects=[]
+    for project in state['resume_json']['projects']:
+        tech_stack=", ".join(project['techstack'])
+        pro_desc=project['title']+", "+tech_stack
+        projects.append(pro_desc)
+
+    projects=", ".join(projects)
+
+    for job in state['filtered_jobs']:
+       
+        job_skills=", ".join(job['skills'])
+        prompt=f'''You are scoring how well a job matches a candidate's resume.
+
+                Job:
+                - Title: {job['title']}
+                - Skills required: {job_skills}
+
+                Candidate:
+                - Skills: {resume_skills}
+                - Projects: {projects}
+
+                Scoring rubric:
+                - 80-100: the role's main area matches the candidate's core skills AND at least one project
+                - 50-79: partial match; some key skills match, but the role's main area is not the candidate's focus
+                - 0-49: different field, or mostly non-technical skills (sales, HR, MS-Office only)
+
+                Ignore generic skills like "English Proficiency" or "MS-Excel" when judging the match.
+                Return a score from 0 to 100 and one short sentence explaining the main reason.'''
+
+        result=fit_model.invoke(prompt)
+        score=result.score
+        reason=result.reason
+        if score>=80:
+            label='strong'
+        elif score>=50:
+            label='okay'
+        else:
+            label='weak'
+
+        fit_job_dict={**job,'score':score,'label':label,'reason':reason}
+        scored_jobs.append(fit_job_dict)
+
+    scored=sorted(scored_jobs,key=lambda j:j['score'],reverse=True)
+    return {'scored_jobs':scored}
+
+
+def notify_telegram(state:ApplyState):
+    foundjobs=[]
+    for job in state['scored_jobs']:
+        if job['score']>=50:    
+            foundjobs.append(job)
+
+    if not foundjobs:
+        send_message("No new jobs found.")
+    else:
+        send_message(f"Found {len(foundjobs)} new jobs.")
+        for job in foundjobs:      
+            try:
+                message=format_job(job)
+                send_message(message,silent=True)
+                time.sleep(1)
+            except Exception as e:
+                print(f"Failed to send message for job {job['title']} due to {e}")
+
+    return {}       
+        
 
 #-----------------------------------------------------make a graph object
 graph=StateGraph(ApplyState)
@@ -161,6 +238,8 @@ graph.add_node('generate_queries',generate_queries)
 graph.add_node('search_jobs',search_jobs)
 graph.add_node('dedupe',dedupe)
 graph.add_node('hard_filter',hard_filter)
+graph.add_node('score_fit',score_fit)
+graph.add_node('notify_telegram',notify_telegram)
 
 #adding edges to the graph
 
@@ -170,7 +249,9 @@ graph.add_edge('structure_resume','generate_queries')
 graph.add_edge('generate_queries','search_jobs')
 graph.add_edge('search_jobs','dedupe')
 graph.add_conditional_edges('dedupe',router_function)
-graph.add_edge('hard_filter',END)
+graph.add_edge('hard_filter','score_fit')
+graph.add_edge('score_fit','notify_telegram')
+graph.add_edge('notify_telegram',END)
 
 #compiling 
 
@@ -200,5 +281,7 @@ res=workflow.invoke(initial_state)
 # print(len(unique_ids))
 print(len(res['new_jobs']))
 print(len(res['filtered_jobs']))
+for j in res['scored_jobs']:
+    print(f"{j['score']} | {j['label']} | {j['title']} | {j['reason']}")
 
 
