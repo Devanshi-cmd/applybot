@@ -10,6 +10,8 @@ from scrapers.internshala import scrape_internshala
 from db import init_db, save_jobs,get_seen_jobs
 from filters import passes_filters 
 from notify import send_message, format_job
+from scrapers.linkedin import LinkedInBlocked, scrape_linkedin
+LINKEDIN_QUERIES = 2   # call LinkedIn only for the first N queries
 
 load_dotenv()
 init_db()  # Initialize the database and create the jobs table if it doesn't exist
@@ -124,12 +126,22 @@ def search_jobs(state:ApplyState):
     queries=state['search_queries']
     job_type=state['filters']['type']
     related_jobs=[]
-    for query in queries:
+    linkedin_ok = True
+    for i,query in enumerate(queries):
         try:
-            results=scrape_internshala(query,job_type)
-            related_jobs.extend(results)
+            related_jobs.extend(scrape_internshala(query,job_type))
         except Exception as e:
-            print(f"Query {query} failed due to {e}")
+            print(f"Internshala Query {query} failed due to {e}")
+        time.sleep(1)  # Sleep for 1 second between queries to avoid overwhelming the server
+        if linkedin_ok and i < LINKEDIN_QUERIES:
+            try:
+                related_jobs.extend(scrape_linkedin(query,job_type))
+            except LinkedInBlocked as e:
+                print(f"LinkedIn blocked , skipping it for this run: {e}")
+                linkedin_ok=False
+            except Exception as e:
+                print(f"LinkedIn Query {query} failed due to {e}")
+            
 
     return {'raw_jobs':related_jobs}
 
@@ -138,7 +150,7 @@ def dedupe(state:ApplyState):
     new_jobs=[]
     added=set()
     for job in state['raw_jobs']:
-        key=f"internshala:{job['id']}"
+        key=f"{job['source']}:{job['id']}"
         if key in seen or key in added:
             continue
         else:
@@ -187,7 +199,9 @@ def score_fit(state:ApplyState):
                 - 0-49: different field, or mostly non-technical skills (sales, HR, MS-Office only)
 
                 Ignore generic skills like "English Proficiency" or "MS-Excel" when judging the match.
-                Return a score from 0 to 100 and one short sentence explaining the main reason.'''
+                Return a score from 0 to 100 and one short sentence explaining the main reason.
+                - The candidate is a student. If the title says Senior, Lead, Manager, Principal,
+                 Vice President or asks for years of experience, score below 40.'''
 
         result=fit_model.invoke(prompt)
         score=result.score
