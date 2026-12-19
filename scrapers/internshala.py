@@ -61,7 +61,7 @@ def parse_cards(html):
         skills_list=card.find_all("div",class_="job_skill")
         skills=[skill.get_text(strip=True) for skill in skills_list]
 
-        job_desc={'id':job_id,'title':title,'company':company,'location':locations,'stipend':stipends,'link':link,'type':employment_type,'skills':skills}
+        job_desc={'id':job_id,'title':title,'company':company,'location':locations,'stipend':stipends,'link':link,'type':employment_type,'skills':skills,'source':'internshala'}
         jobs.append(job_desc)
     
     return jobs
