@@ -32,12 +32,24 @@ def format_job(job):
     label=html.escape(job['label'])
     stipend = html.escape(job['stipend'].replace(" /month", " per month"))    
     link=html.escape(job['link'])
-    return f"""<b>{title}</b>  ·  {score} {label}
+    source=html.escape(job['source'])
+    if source=="linkedin":
+         return f"""<b>{title}</b>  ·  {score} {label}
+{company}
+📍 {location}
+💰 {stipend}
+💡 {reason}
+<a href='{link}'>Open on LinkedIn</a>"""
+    else:
+
+        return f"""<b>{title}</b>  ·  {score} {label}
 {company}
 📍 {location}
 💰 {stipend}
 💡 {reason}
 <a href='{link}'>Open on Internshala</a>"""
+
+    
 if __name__=="__main__":
 
     fake_job = {

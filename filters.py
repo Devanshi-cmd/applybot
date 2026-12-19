@@ -23,7 +23,10 @@ def passes_filters(job,filters):
     location_filter=filters.get('location')
     if location_filter is not None:
         locstr=", ".join(job['location']).lower()
-        if location_filter.lower() not in locstr and 'work from home' not in locstr:
+        city_match=location_filter.lower() in locstr
+        remote='work from home' in locstr or 'remote' in locstr
+        unknown=locstr in ('','india')
+        if not (city_match or remote or unknown):
             return False
     return True
     

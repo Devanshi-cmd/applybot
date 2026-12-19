@@ -31,12 +31,12 @@ def get_seen_jobs():
     return {job[0] for job in rows}
 
 
-def save_jobs(jobs,source='internshala'):
+def save_jobs(jobs):
     conn=get_conn()
     sql='''INSERT OR IGNORE INTO jobs(id,source,title,company,link)
             VALUES(?,?,?,?,?)'''
     rows=[
-        (f"{source}:{job['id']}",source,job['title'],job['company'],job['link'])
+        (f"{job['source']}:{job['id']}",job['source'],job['title'],job['company'],job['link'])
         for job in jobs
     ]
     conn.executemany(sql,rows)
