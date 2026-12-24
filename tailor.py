@@ -1,6 +1,9 @@
 from pydantic import BaseModel
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
+from resume_docx import make_docx
+import copy
+
 load_dotenv()
 
 class TailoredProject(BaseModel):
@@ -45,8 +48,7 @@ def tailor(job,resume_json):
         {projects_text}
 
         Your task:
-        1. Skills: return the candidate's skills reordered so the ones most relevant to this job come first.
-        You may leave out skills that are irrelevant to this job.
+        1. Skills: Return ALL of the candidate's skills, reordered so the most relevant come first. Drop only skills that are clearly unrelated to this job.
         2. Projects: choose the projects most relevant to this job, most relevant first.
         Use each project's title exactly as written above.
         3. Bullets: for each chosen project, rewrite its bullets to highlight what matters for this job.
@@ -55,7 +57,9 @@ def tailor(job,resume_json):
         - Use ONLY skills, tools, technologies and facts that appear above. Never add new ones.
         - Never invent numbers, results, users, or impact that are not in the original bullets.
         - Keep each bullet to one line, starting with a strong action verb.
-        - Keep the same number of bullets per project as the original, or fewer.
+        - Keep at most 3 bullets per project, most relevant first.
+        - Keep every concrete detail from each original bullet: numbers, tool names, endpoints. Don't add phrases like 'showcasing expertise'.
+        - Keep each bullet's tense. Don't turn ongoing work into finished work.
     '''
     res=structured_model.invoke(prompt)
 
@@ -93,6 +97,13 @@ def validate(tailored,resume_json):
 
     removed={'skills':removedskill,'projects':removedproject}
 
+    keptskillset=set()
+    for s in kept_skills:
+        keptskillset.add(s.strip().lower())
+    for skill in original_skills:
+        if skill.strip().lower() not in keptskillset:
+            kept_skills.append(skill)
+
     return {'skills': kept_skills, 'projects': kept_projects},removed
 
 def build_final(cleaned,resume_json):
@@ -101,12 +112,16 @@ def build_final(cleaned,resume_json):
     projects=[]
     originals = {p['title']: p for p in resume_json['projects']}
     for pro in cleaned['projects']:
+        original=originals[pro['title']]
         prodict={
-            'title':resume_json['title'],
-            'techstack':", ".join(resume_json['pro']['title']['techstack'])
-            'bullets':resume_json['pro']['bullets']
+            'title':pro['title'],
+            'techstack':original['techstack'],
+            'bullets':pro['bullets'][:3]
         }
         projects.append(prodict)
+
+    resume_json_copy['projects']=projects
+    return resume_json_copy
     
 
 if __name__=="__main__":
@@ -129,6 +144,10 @@ if __name__=="__main__":
 
     res=tailor(job,resume_json)
     cleaned, removed = validate(res, resume_json)
-    print(json.dumps(cleaned, indent=2, ensure_ascii=False))
-    print(removed)
+    final = build_final(cleaned, resume_json)
+    make_docx(final,f"{job['source']}_{job['id']}")
+    # print(json.dumps(final, indent=2, ensure_ascii=False))
+    # print(final['skills'] == resume_json['skills'])
+    # print(resume_json['skills'])
+    
 
