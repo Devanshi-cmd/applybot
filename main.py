@@ -299,3 +299,6 @@ for j in res['scored_jobs']:
     print(f"{j['score']} | {j['label']} | {j['title']} | {j['reason']}")
 
 
+import json
+with open("resume.json", "w", encoding="utf-8") as f:
+    json.dump(res['resume_json'], f, indent=2, ensure_ascii=False)
