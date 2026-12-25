@@ -1,4 +1,5 @@
 import sqlite3
+import json
 DB_PATH = "jobs.db"  
 
 def get_conn():
@@ -15,8 +16,11 @@ def init_db():
             company TEXT NOT NULL,
             link TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'new',
-            first_seen TEXT NOT NULL DEFAULT CURRENT_DATE     
+            first_seen TEXT NOT NULL DEFAULT CURRENT_DATE,
+            score INTEGER ,
+            data TEXT
         )'''
+  
     conn.execute(sql)
     conn.commit()
     conn.close()
@@ -33,18 +37,46 @@ def get_seen_jobs():
 
 def save_jobs(jobs):
     conn=get_conn()
-    sql='''INSERT OR IGNORE INTO jobs(id,source,title,company,link)
-            VALUES(?,?,?,?,?)'''
+    sql='''INSERT OR IGNORE INTO jobs(id,source,title,company,link,data)
+            VALUES(?,?,?,?,?,?)'''
     rows=[
-        (f"{job['source']}:{job['id']}",job['source'],job['title'],job['company'],job['link'])
+        (f"{job['source']}:{job['id']}",job['source'],job['title'],job['company'],job['link'],json.dumps(job,ensure_ascii=False))
         for job in jobs
     ]
     conn.executemany(sql,rows)
     conn.commit()
     conn.close()
- 
+
+def update_scores(jobs):
+    conn=get_conn()
+    sql='''
+        UPDATE jobs SET score=? , data=? WHERE id=?
+        '''
+    rows=[
+        (job['score'],json.dumps(job,ensure_ascii=False),f"{job['source']}:{job['id']}")
+        for job in jobs
+    ]
+    conn.executemany(sql,rows)
+    conn.commit()
+    conn.close()
+
+def get_job(key):
+    conn=get_conn()
+    sql='''
+        SELECT data FROM jobs WHERE id=? 
+        '''
+
+    cursor=conn.execute(sql, (key,))
+    row=cursor.fetchone()
+    conn.close()
+    if row is None or row[0] is None:
+        return None
+    return json.loads(row[0])
+
 if __name__=='__main__':
     init_db()
-    save_jobs([{'id':'1','title':'Software Engineer','company':'ABC Corp','link':'https://example.com/job/1'}])
-    save_jobs([{'id':'2','title':'Data Scientist','company':'XYZ Inc','link':'https://example.com/job/2'}])
-    print(get_seen_jobs())
+    # save_jobs([{'id':'1','title':'Software Engineer','company':'ABC Corp','link':'https://example.com/job/1'}])
+    # save_jobs([{'id':'2','title':'Data Scientist','company':'XYZ Inc','link':'https://example.com/job/2'}])
+    # print(get_seen_jobs())
+    print(get_job("internshala:3356811"))
+    print(get_job("internshala:fake"))
