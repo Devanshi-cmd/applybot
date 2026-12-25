@@ -7,7 +7,7 @@ load_dotenv()
 TOKEN=os.getenv("TELEGRAM_BOT_TOKEN")
 CHAT_ID=os.getenv("TELEGRAM_CHAT_ID")
 
-def send_message(text,silent=False): 
+def send_message(text,silent=False,buttons=None): 
     url=f"https://api.telegram.org/bot{TOKEN}/sendMessage"
     payload={
         "chat_id":CHAT_ID,
@@ -16,11 +16,23 @@ def send_message(text,silent=False):
         "disable_notification":silent,
         "link_preview_options": {"is_disabled": True}
     }
+    if buttons:
+        payload['reply_markup']={'inline_keyboard':buttons}
     response=requests.post(url,json=payload,timeout=10)
     ans=response.json()["ok"]
     if not ans:
         raise Exception(f"Telegram error: {response.text}")
 
+
+def send_document(path,caption):
+    url=f"https://api.telegram.org/bot{TOKEN}/sendDocument"
+    chat_id=CHAT_ID
+
+    with open(path,"rb") as f:
+        response=requests.post(url,data={"chat_id":chat_id,"caption":caption},files={'document':f})
+        ans=response.json()['ok']
+        if not ans:
+            raise Exception(f"Telegram error :  {response.text}")
 
 def format_job(job):
     title = html.escape(job['title'])
@@ -65,4 +77,4 @@ if __name__=="__main__":
     'label': 'strong',
     'reason': 'Strong Python & ML skills; the MedRAG project fits the role.'
 }
-    send_message(format_job(fake_job))
+    send_message("test", buttons=[[{"text": "Tap me", "callback_data": "tailor:internshala:3356811"}]])
