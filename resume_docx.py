@@ -43,6 +43,7 @@ def make_docx(resume_json,filename):
         for bullet in leadership['bullets']:
             doc.add_paragraph(bullet,style='List Bullet')
 
-
-    doc.save(f"resumes/{filename}.docx")
+    path=f"resumes/{filename}.docx"
+    doc.save(path)
+    return path
 
