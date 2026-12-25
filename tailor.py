@@ -2,6 +2,7 @@ from pydantic import BaseModel
 from langchain_openai import ChatOpenAI
 from dotenv import load_dotenv
 from resume_docx import make_docx
+from notify import send_document
 import copy
 
 load_dotenv()
@@ -145,7 +146,9 @@ if __name__=="__main__":
     res=tailor(job,resume_json)
     cleaned, removed = validate(res, resume_json)
     final = build_final(cleaned, resume_json)
-    make_docx(final,f"{job['source']}_{job['id']}")
+    path=make_docx(final,f"{job['source']}_{job['id']}")
+    caption=f"Tailored for {job['title']} @ {job['company']}"
+    send_document(path,caption)
     # print(json.dumps(final, indent=2, ensure_ascii=False))
     # print(final['skills'] == resume_json['skills'])
     # print(resume_json['skills'])
