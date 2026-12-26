@@ -7,7 +7,7 @@ import operator
 import pdfplumber
 from pydantic import BaseModel
 from scrapers.internshala import scrape_internshala
-from db import init_db, save_jobs,get_seen_jobs
+from db import init_db, save_jobs,get_seen_jobs, update_scores
 from filters import passes_filters 
 from notify import send_message, format_job
 from scrapers.linkedin import LinkedInBlocked, scrape_linkedin
@@ -217,6 +217,7 @@ def score_fit(state:ApplyState):
         scored_jobs.append(fit_job_dict)
 
     scored=sorted(scored_jobs,key=lambda j:j['score'],reverse=True)
+    update_scores(scored)
     return {'scored_jobs':scored}
 
 
@@ -232,8 +233,10 @@ def notify_telegram(state:ApplyState):
         send_message(f"Found {len(foundjobs)} new jobs.")
         for job in foundjobs:      
             try:
+                key = f"{job['source']}:{job['id']}"
+                buttons = [[{"text": "Tailor this ✍️", "callback_data": f"tailor:{key}"}]]
                 message=format_job(job)
-                send_message(message,silent=True)
+                send_message(message,silent=True, buttons=buttons)
                 time.sleep(1)
             except Exception as e:
                 print(f"Failed to send message for job {job['title']} due to {e}")
