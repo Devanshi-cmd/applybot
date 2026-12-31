@@ -66,7 +66,7 @@ def tailor(job,resume_json):
 
     return res.model_dump()
 
-def validate(tailored,resume_json):
+def validate(tailored,resume_json,fill_missing=True):
     skillset=[]
     original_skills=resume_json['skills']
     for skill in original_skills:
@@ -98,12 +98,13 @@ def validate(tailored,resume_json):
 
     removed={'skills':removedskill,'projects':removedproject}
 
-    keptskillset=set()
-    for s in kept_skills:
-        keptskillset.add(s.strip().lower())
-    for skill in original_skills:
-        if skill.strip().lower() not in keptskillset:
-            kept_skills.append(skill)
+    if fill_missing:
+        keptskillset=set()
+        for s in kept_skills:
+            keptskillset.add(s.strip().lower())
+        for skill in original_skills:
+            if skill.strip().lower() not in keptskillset:
+                kept_skills.append(skill)
 
     return {'skills': kept_skills, 'projects': kept_projects},removed
 
@@ -124,6 +125,60 @@ def build_final(cleaned,resume_json):
     resume_json_copy['projects']=projects
     return resume_json_copy
     
+def apply_edit(final_resume,resume_json,edit_text):
+    current_skills=", ".join(final_resume['skills'])
+    projects=[]
+    for project in final_resume['projects']:
+        tech=", ".join(project['techstack'])
+        lines = [f"Title: {project['title']}", f"Tech: {tech}"]
+        lines += [f"- {b}" for b in project['bullets']]
+        projects.append("\n".join(lines))
+
+    current_projects_text="\n\n".join(projects)
+    original_skills = ", ".join(resume_json['skills'])
+
+    projects=[]
+    for project in resume_json['projects']:
+        tech=", ".join(project['techstack'])
+        lines = [f"Title: {project['title']}", f"Tech: {tech}"]
+        lines += [f"- {b}" for b in project['bullets']]
+        projects.append("\n".join(lines))
+
+    original_projects_text="\n\n".join(projects)
+
+    prompt = f'''
+        You are editing a candidate's tailored resume based on their instruction.
+
+        Current tailored resume:
+        Skills: {current_skills}
+
+        Projects:
+        {current_projects_text}
+
+        Candidate's real facts (the ONLY facts you may use):
+        Skills: {original_skills}
+
+        Projects:
+        {original_projects_text}
+
+        Instruction from the candidate:
+        "{edit_text}"
+
+        Your task:
+        Apply the instruction to the current tailored resume and return the full updated skills and projects.
+
+        Strict rules:
+        - Change ONLY what the instruction asks for. Keep every other skill, project and bullet exactly as it is, word for word.
+        - Use ONLY skills, tools, technologies and facts from the candidate's real facts above. Never add new ones.
+        - If the instruction asks to add something that is not in the real facts, ignore that part.
+        - Never invent numbers, results, users, or impact.
+        - Keep each bullet's tense. Don't turn ongoing work into finished work.
+        - Keep at most 3 bullets per project.
+        - Use each project's title exactly as written above.
+    '''
+    res=structured_model.invoke(prompt)
+    return res.model_dump()
+
 
 if __name__=="__main__":
     import json
