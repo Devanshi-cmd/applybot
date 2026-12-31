@@ -73,6 +73,15 @@ def get_job(key):
         return None
     return json.loads(row[0])
 
+def set_status(key,status):
+    conn=get_conn()
+    sql='''
+        UPDATE jobs SET status = ? WHERE id = ?
+        '''
+    cursor=conn.execute(sql,(status,key))
+    conn.commit()
+    conn.close()
+
 if __name__=='__main__':
     init_db()
     # save_jobs([{'id':'1','title':'Software Engineer','company':'ABC Corp','link':'https://example.com/job/1'}])
@@ -80,3 +89,4 @@ if __name__=='__main__':
     # print(get_seen_jobs())
     print(get_job("internshala:3356811"))
     print(get_job("internshala:fake"))
+    set_status("internshala:3356811", "approved")
