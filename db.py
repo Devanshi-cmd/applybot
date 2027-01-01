@@ -1,5 +1,6 @@
 import sqlite3
 import json
+import re
 DB_PATH = "jobs.db"  
 
 def get_conn():
@@ -81,6 +82,13 @@ def set_status(key,status):
     cursor=conn.execute(sql,(status,key))
     conn.commit()
     conn.close()
+
+def normalize(text):
+    text=text.lower()
+    pattern=r"[^a-z0-9 ]"
+    re.sub(pattern," ",text)
+    words=text.split()
+    
 
 if __name__=='__main__':
     init_db()
