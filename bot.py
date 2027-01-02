@@ -88,6 +88,8 @@ if __name__ == "__main__":
             action, key = cq['data'].split(":", 1)
             config = {'configurable': {'thread_id': key}}
 
+            state=graph.get_state(config)
+
             if action == "tailor":
                 try:
                     job = get_job(key)
@@ -97,11 +99,18 @@ if __name__ == "__main__":
                     graph.invoke({'job': job, 'resume_json': resume_json}, config)
                 except Exception as e:
                     send_message(f"Tailoring failed: {e}")
+
             elif action == 'approve':
+                if not state.next:
+                    send_message("This job is already done ")
+                    continue
                 try:
                     graph.invoke(Command(resume={'action': 'approve'}), config)
                 except Exception as e:
                     send_message(f"Approval failed: {e}")
             elif action == 'edit':
+                if not state.next:
+                    send_message("This job is already done ")
+                    continue
                 waiting_for_edit = key
                 send_message("✏️ Send your change as a message")
